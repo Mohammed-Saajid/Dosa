@@ -7,8 +7,8 @@ use std::{
 
 use crate::{cli::main_struct::TodoCommands, todos};
 
-const GLOBAL_FILE: &str = ".dosa-todos.toml";
-const PROJECT_FILE: &str = ".dosa-todos.toml";
+const GLOBAL_FILE: &str = ".dosa.toml";
+const PROJECT_FILE: &str = ".dosa.toml";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Todo {

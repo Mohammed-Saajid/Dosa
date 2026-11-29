@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use dialoguer::Input;
 use std::{fs, path::PathBuf};
 
+
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct Config {
     pub code_editor: String,
@@ -9,6 +10,8 @@ pub struct Config {
 }
 
 impl Config {
+    pub const DOSA_CONFIG_REL_PATH: &'static str = ".dosa/dosaconfig.toml";
+
     pub fn load_config() -> Result<Config> {
         if let Ok(value) = Config::read_config_file() {
             let config_struct: Config = toml::from_str(&value)?;
@@ -23,7 +26,7 @@ impl Config {
             None => panic!("Unable to find Home directory"),
         };
 
-        let config_path = PathBuf::from(home).join("dosaconfig.toml");
+        let config_path = PathBuf::from(home).join(Config::DOSA_CONFIG_REL_PATH);
 
         let content = fs::read_to_string(&config_path).context("NO DOSA")?;
 
@@ -42,11 +45,18 @@ impl Config {
             )?,
         };
         let config_toml = toml::to_string(&config_struct)?;
-        Config::write_config(&config_toml);
+        Config::write_config(&config_toml)?;
         Ok(config_struct)
     }
-    fn write_config(config_str: &str) {
-        let config_path = dirs::home_dir().unwrap().join("dosaconfig.toml");
-        let _ = fs::write(config_path, config_str);
+    fn write_config(config_str: &str) -> Result<()> {
+        let config_path = dirs::home_dir().unwrap().join(Config::DOSA_CONFIG_REL_PATH);
+
+        // Assuming No .dosa directory is present
+        if let Some(parent_dir) = config_path.parent() {
+            fs::create_dir_all(parent_dir)?;
+        }
+        fs::write(config_path, config_str)?;
+        // println!("{:?}",result);
+        return Ok(());
     }
 }

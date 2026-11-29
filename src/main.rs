@@ -5,10 +5,10 @@ mod core;
 mod editors;
 mod projects;
 mod todos;
-use crate::todos::{handle_todo};
 use crate::cli::main_struct::{Cli, Commands};
 use crate::core::config::Config;
 use crate::projects::{create_project_dir, delete_project, project_picker};
+use crate::todos::handle_todo;
 
 fn main() -> Result<()> {
     let args = Cli::parse();

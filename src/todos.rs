@@ -130,9 +130,11 @@ fn save(path: &Path, store: &TodoStore) -> Result<()> {
     fs::write(path, content).with_context(|| format!("Failed to write {}", path.display()))
 }
 
-
-
-pub fn handle_todo(command: TodoCommands, project: Option<String>, projects_dir: &Path) -> Result<()> {
+pub fn handle_todo(
+    command: TodoCommands,
+    project: Option<String>,
+    projects_dir: &Path,
+) -> Result<()> {
     let project_path = project.map(|name| projects_dir.join(name));
     if let Some(path) = &project_path {
         if !path.is_dir() {

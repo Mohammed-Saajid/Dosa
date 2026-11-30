@@ -3,6 +3,7 @@ use std::{path::Path, process::Command};
 pub enum Editor {
     VSCode,
     NeoVim,
+    Zed
 }
 
 impl Editor {
@@ -10,6 +11,7 @@ impl Editor {
         match self {
             Editor::VSCode => open_vscode(project_path),
             Editor::NeoVim => open_neovim(project_path),
+            Editor::Zed => open_zed(project_path)
         }
     }
 
@@ -17,6 +19,7 @@ impl Editor {
         match s {
             "code" => Some(Editor::VSCode),
             "nvim" => Some(Editor::NeoVim),
+            "zed" => Some(Editor::Zed),
             _ => None,
         }
     }
@@ -36,5 +39,13 @@ fn open_neovim(project_path: &Path) -> Result<()> {
         .arg(project_path)
         .spawn()
         .context("Failed to launch NeoVim")?;
+    Ok(())
+}
+
+fn open_zed(project_path: &Path) -> Result<()> {
+    Command::new("zed")
+        .arg(project_path)
+        .spawn()
+        .context("Failed to launch Zed")?;
     Ok(())
 }

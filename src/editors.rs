@@ -3,7 +3,7 @@ use std::{path::Path, process::Command};
 pub enum Editor {
     VSCode,
     NeoVim,
-    Zed
+    Zed,
 }
 
 impl Editor {
@@ -11,7 +11,7 @@ impl Editor {
         match self {
             Editor::VSCode => open_vscode(project_path),
             Editor::NeoVim => open_neovim(project_path),
-            Editor::Zed => open_zed(project_path)
+            Editor::Zed => open_zed(project_path),
         }
     }
 

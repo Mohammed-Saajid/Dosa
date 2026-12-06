@@ -2,13 +2,16 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
-use crate::{cli::main_struct::TodoCommands, core::todos};
+use crate::{
+    cli::main_struct::TodoCommands,
+    core::{config::Config, todos},
+};
 
 const GLOBAL_FILE: &str = "todo.toml";
-const PROJECT_FILE: &str = "todo.toml";
+const PROJECT_FILE_SUFFIX: &str = "_todo.toml";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Todo {
@@ -26,43 +29,51 @@ struct TodoStore {
 // Helper to extract the global path
 fn get_todo_dir() -> Result<PathBuf> {
     dirs::home_dir()
-        .map(|path| path.join("todo"))
+        .map(|path| path.join(Config::DOSA_TODO_REL_DIR))
         .context("Unable to Find Todo Directory")
 }
 fn get_global_todo_path() -> Result<PathBuf> {
     Ok(get_todo_dir()?.join(GLOBAL_FILE))
 }
 
+pub(crate) fn project_todo_path(todo_dir: &Path, project_name: &str) -> Result<PathBuf> {
+    let mut components = Path::new(project_name).components();
+    if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
+        anyhow::bail!("Invalid project name in configuration: {project_name}");
+    }
+    Ok(todo_dir.join(format!("{project_name}{PROJECT_FILE_SUFFIX}")))
+}
+
 pub fn add_global(title: &str) -> Result<()> {
     add(&get_global_todo_path()?, title)
 }
 
-pub fn add_project(project_path: &Path, title: &str) -> Result<()> {
-    add(&project_path.join(PROJECT_FILE), title)
+pub fn add_project(todo_path: &Path, title: &str) -> Result<()> {
+    add(todo_path, title)
 }
 
 pub fn list_global() -> Result<()> {
     list(&get_global_todo_path()?)
 }
 
-pub fn list_project(project_path: &Path) -> Result<()> {
-    list(&project_path.join(PROJECT_FILE))
+pub fn list_project(todo_path: &Path) -> Result<()> {
+    list(todo_path)
 }
 
 pub fn complete_global(id: u64) -> Result<()> {
     complete(&get_global_todo_path()?, id)
 }
 
-pub fn complete_project(project_path: &Path, id: u64) -> Result<()> {
-    complete(&project_path.join(PROJECT_FILE), id)
+pub fn complete_project(todo_path: &Path, id: u64) -> Result<()> {
+    complete(todo_path, id)
 }
 
 pub fn remove_global(id: u64) -> Result<()> {
     remove(&get_global_todo_path()?, id)
 }
 
-pub fn remove_project(project_path: &Path, id: u64) -> Result<()> {
-    remove(&project_path.join(PROJECT_FILE), id)
+pub fn remove_project(todo_path: &Path, id: u64) -> Result<()> {
+    remove(todo_path, id)
 }
 
 fn add(path: &Path, title: &str) -> Result<()> {
@@ -131,6 +142,10 @@ fn load(path: &Path) -> Result<TodoStore> {
 
 fn save(path: &Path, store: &TodoStore) -> Result<()> {
     let content = toml::to_string_pretty(store).context("Failed to serialize todos")?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create {}", parent.display()))?;
+    }
     fs::write(path, content).with_context(|| format!("Failed to write {}", path.display()))
 }
 
@@ -145,7 +160,11 @@ pub fn handle_todo(
     {
         anyhow::bail!("Project directory does not exist: {}", path.display());
     }
-    let todo_path = project.map(|name| get_todo_dir().unwrap().join(name));
+    let todo_dir = get_todo_dir()?;
+    let todo_path = project
+        .as_deref()
+        .map(|name| project_todo_path(&todo_dir, name))
+        .transpose()?;
 
     match (command, todo_path) {
         (TodoCommands::Add { title }, None) => todos::add_global(&title),
@@ -194,7 +213,7 @@ mod tests {
     #[test]
     fn missing_file_loads_as_empty_store_and_lists_successfully() -> Result<()> {
         let dir = TestDir::new();
-        let path = dir.path().join(PROJECT_FILE);
+        let path = dir.path().join(GLOBAL_FILE);
 
         assert!(load(&path)?.todos.is_empty());
         list(&path)?;
@@ -205,7 +224,7 @@ mod tests {
     #[test]
     fn add_trims_titles_and_allocates_ids_after_the_current_maximum() -> Result<()> {
         let dir = TestDir::new();
-        let path = dir.path().join(PROJECT_FILE);
+        let path = dir.path().join(GLOBAL_FILE);
 
         add(&path, "  first task  ")?;
         add(&path, "second task")?;
@@ -227,7 +246,7 @@ mod tests {
     #[test]
     fn add_rejects_empty_or_whitespace_titles_without_writing_a_file() {
         let dir = TestDir::new();
-        let path = dir.path().join(PROJECT_FILE);
+        let path = dir.path().join(GLOBAL_FILE);
 
         for title in ["", "  \t\n "] {
             let error = add(&path, title).expect_err("empty titles should be rejected");
@@ -239,7 +258,7 @@ mod tests {
     #[test]
     fn complete_persists_only_the_requested_todo() -> Result<()> {
         let dir = TestDir::new();
-        let path = dir.path().join(PROJECT_FILE);
+        let path = dir.path().join(GLOBAL_FILE);
         add(&path, "first task")?;
         add(&path, "second task")?;
 
@@ -255,7 +274,7 @@ mod tests {
     #[test]
     fn complete_rejects_unknown_ids_without_changing_the_store() -> Result<()> {
         let dir = TestDir::new();
-        let path = dir.path().join(PROJECT_FILE);
+        let path = dir.path().join(GLOBAL_FILE);
         add(&path, "existing task")?;
         let before = fs::read_to_string(&path)?;
 
@@ -269,7 +288,7 @@ mod tests {
     #[test]
     fn remove_deletes_only_the_requested_todo() -> Result<()> {
         let dir = TestDir::new();
-        let path = dir.path().join(PROJECT_FILE);
+        let path = dir.path().join(GLOBAL_FILE);
         add(&path, "first task")?;
         add(&path, "second task")?;
 
@@ -285,7 +304,7 @@ mod tests {
     #[test]
     fn remove_rejects_unknown_ids_without_changing_the_store() -> Result<()> {
         let dir = TestDir::new();
-        let path = dir.path().join(PROJECT_FILE);
+        let path = dir.path().join(GLOBAL_FILE);
         add(&path, "existing task")?;
         let before = fs::read_to_string(&path)?;
 
@@ -299,7 +318,7 @@ mod tests {
     #[test]
     fn load_reports_malformed_toml_with_the_file_path() -> Result<()> {
         let dir = TestDir::new();
-        let path = dir.path().join(PROJECT_FILE);
+        let path = dir.path().join(GLOBAL_FILE);
         fs::write(&path, "todos = [\n")?;
 
         let error = load(&path).expect_err("malformed TOML should be rejected");
@@ -325,18 +344,21 @@ mod tests {
         let dir = TestDir::new();
         let project_a = dir.path().join("project-a");
         let project_b = dir.path().join("project-b");
+        let todo_dir = dir.path().join(".dosa/todos");
         fs::create_dir_all(&project_a)?;
         fs::create_dir_all(&project_b)?;
+        let project_a_todo = project_todo_path(&todo_dir, "project-a")?;
+        let project_b_todo = project_todo_path(&todo_dir, "project-b")?;
 
-        add_project(&project_a, "project task")?;
-        list_project(&project_a)?;
-        complete_project(&project_a, 1)?;
-        remove_project(&project_a, 1)?;
+        add_project(&project_a_todo, "project task")?;
+        list_project(&project_a_todo)?;
+        complete_project(&project_a_todo, 1)?;
+        remove_project(&project_a_todo, 1)?;
 
-        let project_a_todo = project_a.join(PROJECT_FILE);
         assert!(project_a_todo.is_file());
         assert!(load(&project_a_todo)?.todos.is_empty());
-        assert!(load(&project_b.join(PROJECT_FILE))?.todos.is_empty());
+        assert_eq!(project_b_todo.file_name().unwrap(), "project-b_todo.toml");
+        assert!(load(&project_b_todo)?.todos.is_empty());
         Ok(())
     }
 }

@@ -15,6 +15,7 @@ pub struct Config {
 
 impl Config {
     pub const DOSA_CONFIG_REL_PATH: &'static str = ".dosa/dosaconfig.toml";
+    pub const DOSA_TODO_REL_DIR: &'static str = ".dosa/todos";
 
     pub fn load_config() -> Result<Config> {
         match Config::read_config_file() {

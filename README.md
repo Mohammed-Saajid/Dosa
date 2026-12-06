@@ -93,10 +93,10 @@ dosa project my-project remove 1
 ## Data and Project Synchronization
 
 - Configuration: `~/.dosa/dosaconfig.toml`
-- Global todos: `~/todo/todo.toml`
-- Project todos: `~/todo/<project-name>/todo.toml`
+- Global todos: `~/.dosa/todos/todo.toml`
+- Project todos: `~/.dosa/todos/<project-name>_todo.toml`
 
-On startup, Dosa synchronizes the configured project list with directories in the projects directory. New projects get an empty todo file unless one already exists. When a project has been removed, Dosa asks whether to delete its todo directory. Declining preserves the todos; if that project is restored later, its saved todos are reused.
+On startup, Dosa synchronizes the configured project list with directories in the projects directory. New projects get an empty todo file unless one already exists. When a project has been removed, Dosa asks whether to delete its todo file. Declining preserves the todos; if that project is restored later, its saved todos are reused.
 
 
 

@@ -15,7 +15,7 @@ fn main() -> Result<()> {
     let mut config = Config::load_config()?;
     let home_dir = dirs::home_dir().context("Unable to find home directory")?;
     let projects_dir = home_dir.join(&config.projects_dir);
-    let todo_dir = home_dir.join("todo");
+    let todo_dir = home_dir.join(Config::DOSA_TODO_REL_DIR);
     let config_path = home_dir.join(Config::DOSA_CONFIG_REL_PATH);
 
     synchronize_project_todos(&projects_dir, &todo_dir, &config_path, &mut config)?;

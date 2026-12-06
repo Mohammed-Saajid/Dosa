@@ -2,10 +2,13 @@ use anyhow::{Context, Result};
 use dialoguer::{Confirm, FuzzySelect, theme::SimpleTheme};
 use std::{
     fs,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
-use crate::{core::config::Config, editors::Editor};
+use crate::{
+    core::{config::Config, todos::project_todo_path},
+    editors::Editor,
+};
 
 #[derive(Debug, Clone)]
 pub struct Project {
@@ -62,10 +65,11 @@ fn synchronize_project_todos_with(
     let project_names: Vec<String> = projects.into_iter().map(|project| project.name).collect();
 
     for name in &project_names {
-        let project_todo_dir = project_todo_path(todo_dir, name)?;
-        fs::create_dir_all(&project_todo_dir)
-            .with_context(|| format!("Failed to create {}", project_todo_dir.display()))?;
-        let todo_file = project_todo_dir.join("todo.toml");
+        let todo_file = project_todo_path(todo_dir, name)?;
+        if let Some(parent) = todo_file.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("Failed to create {}", parent.display()))?;
+        }
         if !todo_file.exists() {
             fs::write(&todo_file, "todos = []\n")
                 .with_context(|| format!("Failed to create {}", todo_file.display()))?;
@@ -76,17 +80,10 @@ fn synchronize_project_todos_with(
         project_names.iter().map(String::as_str).collect();
     for name in &config.projects {
         if !current_projects.contains(name.as_str()) {
-            let project_todo_dir = project_todo_path(todo_dir, name)?;
-            if project_todo_dir.exists() && confirm_delete(name)? {
-                if project_todo_dir.is_dir() {
-                    fs::remove_dir_all(&project_todo_dir).with_context(|| {
-                        format!("Failed to remove {}", project_todo_dir.display())
-                    })?;
-                } else {
-                    fs::remove_file(&project_todo_dir).with_context(|| {
-                        format!("Failed to remove {}", project_todo_dir.display())
-                    })?;
-                }
+            let todo_file = project_todo_path(todo_dir, name)?;
+            if todo_file.exists() && confirm_delete(name)? {
+                fs::remove_file(&todo_file)
+                    .with_context(|| format!("Failed to remove {}", todo_file.display()))?;
             }
         }
     }
@@ -96,14 +93,6 @@ fn synchronize_project_todos_with(
         config.save_to(config_path)?;
     }
     Ok(())
-}
-
-fn project_todo_path(todo_dir: &Path, project_name: &str) -> Result<PathBuf> {
-    let mut components = Path::new(project_name).components();
-    if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
-        anyhow::bail!("Invalid project name in configuration: {project_name}");
-    }
-    Ok(todo_dir.join(project_name))
 }
 
 pub fn select_project(projects: &[Project]) -> Result<usize> {
@@ -213,13 +202,13 @@ mod tests {
     fn sync_creates_empty_todo_files_and_persists_sorted_project_names() -> Result<()> {
         let dir = TestDir::new();
         let projects_dir = dir.path().join("projects");
-        let todo_dir = dir.path().join("todo");
+        let todo_dir = dir.path().join(".dosa/todos");
         let config_path = dir.path().join(".dosa/dosaconfig.toml");
         let existing_todos = "todos = [{ id = 1, title = \"keep\", completed = false }]\n";
         fs::create_dir_all(projects_dir.join("zeta"))?;
         fs::create_dir_all(projects_dir.join("alpha"))?;
-        fs::create_dir_all(todo_dir.join("alpha"))?;
-        fs::write(todo_dir.join("alpha/todo.toml"), existing_todos)?;
+        fs::create_dir_all(&todo_dir)?;
+        fs::write(todo_dir.join("alpha_todo.toml"), existing_todos)?;
         fs::write(projects_dir.join("not-a-project"), "ignored")?;
         let mut config = Config {
             code_editor: "vim".to_owned(),
@@ -237,11 +226,11 @@ mod tests {
 
         assert_eq!(config.projects, ["alpha", "zeta"]);
         assert_eq!(
-            fs::read_to_string(todo_dir.join("alpha/todo.toml"))?,
+            fs::read_to_string(todo_dir.join("alpha_todo.toml"))?,
             existing_todos
         );
         assert_eq!(
-            fs::read_to_string(todo_dir.join("zeta/todo.toml"))?,
+            fs::read_to_string(todo_dir.join("zeta_todo.toml"))?,
             "todos = []\n"
         );
         let saved_config: Config = toml::from_str(&fs::read_to_string(&config_path)?)?;
@@ -261,7 +250,7 @@ mod tests {
 
         synchronize_project_todos_with(
             &projects_dir,
-            &dir.path().join("todo"),
+            &dir.path().join(".dosa/todos"),
             &dir.path().join("dosaconfig.toml"),
             &mut config,
             |_| panic!("there are no removed projects to confirm"),
@@ -276,13 +265,13 @@ mod tests {
     fn sync_keeps_removed_project_todos_when_deletion_is_declined() -> Result<()> {
         let dir = TestDir::new();
         let projects_dir = dir.path().join("projects");
-        let todo_dir = dir.path().join("todo");
+        let todo_dir = dir.path().join(".dosa/todos");
         let config_path = dir.path().join("dosaconfig.toml");
-        let removed_todo_dir = todo_dir.join("removed");
+        let removed_todo_file = todo_dir.join("removed_todo.toml");
         let saved_todos = "todos = [{ id = 1, title = \"keep\", completed = false }]\n";
         fs::create_dir_all(&projects_dir)?;
-        fs::create_dir_all(&removed_todo_dir)?;
-        fs::write(removed_todo_dir.join("todo.toml"), saved_todos)?;
+        fs::create_dir_all(&todo_dir)?;
+        fs::write(&removed_todo_file, saved_todos)?;
         let mut config = Config {
             code_editor: "vim".to_owned(),
             projects_dir: "projects".to_owned(),
@@ -302,7 +291,7 @@ mod tests {
         )?;
 
         assert_eq!(prompted, ["removed"]);
-        assert!(removed_todo_dir.join("todo.toml").is_file());
+        assert!(removed_todo_file.is_file());
         assert!(config.projects.is_empty());
         let saved_config: Config = toml::from_str(&fs::read_to_string(&config_path)?)?;
         assert!(saved_config.projects.is_empty());
@@ -315,10 +304,7 @@ mod tests {
             &mut config,
             |_| panic!("restored project should not prompt for deletion"),
         )?;
-        assert_eq!(
-            fs::read_to_string(removed_todo_dir.join("todo.toml"))?,
-            saved_todos
-        );
+        assert_eq!(fs::read_to_string(&removed_todo_file)?, saved_todos);
         Ok(())
     }
 
@@ -326,13 +312,13 @@ mod tests {
     fn sync_removes_removed_project_todos_when_deletion_is_confirmed() -> Result<()> {
         let dir = TestDir::new();
         let projects_dir = dir.path().join("projects");
-        let todo_dir = dir.path().join("todo");
+        let todo_dir = dir.path().join(".dosa/todos");
         let config_path = dir.path().join("dosaconfig.toml");
-        let removed_todo_dir = todo_dir.join("removed");
         fs::create_dir_all(&projects_dir)?;
-        fs::create_dir_all(&removed_todo_dir)?;
-        fs::write(removed_todo_dir.join("todo.toml"), "todos = []\n")?;
-        fs::write(todo_dir.join("global.toml"), "keep me")?;
+        fs::create_dir_all(&todo_dir)?;
+        let removed_todo_file = todo_dir.join("removed_todo.toml");
+        fs::write(&removed_todo_file, "todos = []\n")?;
+        fs::write(todo_dir.join("todo.toml"), "keep me")?;
         let mut config = Config {
             code_editor: "vim".to_owned(),
             projects_dir: "projects".to_owned(),
@@ -350,8 +336,8 @@ mod tests {
             },
         )?;
 
-        assert!(!removed_todo_dir.exists());
-        assert_eq!(fs::read_to_string(todo_dir.join("global.toml"))?, "keep me");
+        assert!(!removed_todo_file.exists());
+        assert_eq!(fs::read_to_string(todo_dir.join("todo.toml"))?, "keep me");
         assert!(config.projects.is_empty());
         Ok(())
     }
@@ -360,7 +346,7 @@ mod tests {
     fn sync_rejects_unsafe_stale_project_names() -> Result<()> {
         let dir = TestDir::new();
         let projects_dir = dir.path().join("projects");
-        let todo_dir = dir.path().join("todo");
+        let todo_dir = dir.path().join(".dosa/todos");
         fs::create_dir_all(&projects_dir)?;
         fs::create_dir_all(dir.path().join("outside"))?;
         let mut config = Config {

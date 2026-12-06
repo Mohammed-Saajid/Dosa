@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{cli::main_struct::TodoCommands, todos};
+use crate::{cli::main_struct::TodoCommands, core::todos};
 
 const GLOBAL_FILE: &str = "todo.toml";
 const PROJECT_FILE: &str = "todo.toml";

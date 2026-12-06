@@ -9,6 +9,8 @@ use std::{
 pub struct Config {
     pub code_editor: String,
     pub projects_dir: String,
+    #[serde(default)]
+    pub projects: Vec<String>,
 }
 
 impl Config {
@@ -58,11 +60,17 @@ impl Config {
             None => Config {
                 code_editor: Config::prompt("Enter the default Code Editor")?,
                 projects_dir: Config::prompt("Enter the Projects Directory")?,
+                projects: Vec::new(),
             },
         };
         let config_toml = toml::to_string(&config_struct)?;
         Config::write_config_at(&config_toml, config_path)?;
         Ok(config_struct)
+    }
+
+    pub(crate) fn save_to(&self, config_path: &Path) -> Result<()> {
+        let config_toml = toml::to_string(self).context("Failed to serialize configuration")?;
+        Config::write_config_at(&config_toml, config_path)
     }
 
     fn write_config_at(config_str: &str, config_path: &Path) -> Result<()> {
@@ -94,6 +102,7 @@ mod tests {
         let config = Config {
             code_editor: "zed".to_owned(),
             projects_dir: "workspace".to_owned(),
+            projects: Vec::new(),
         };
 
         let serialized = toml::to_string(&config).expect("config should serialize");
@@ -111,6 +120,15 @@ mod tests {
     }
 
     #[test]
+    fn config_deserialization_defaults_project_list_for_legacy_configs() -> Result<()> {
+        let config: Config =
+            toml::from_str("code_editor = \"zed\"\nprojects_dir = \"workspace\"\n")?;
+
+        assert!(config.projects.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn config_deserialization_rejects_malformed_toml() {
         let error = toml::from_str::<Config>("code_editor = [\n")
             .expect_err("malformed TOML should be rejected");
@@ -125,6 +143,7 @@ mod tests {
         let config = Config {
             code_editor: "code".to_owned(),
             projects_dir: "projects".to_owned(),
+            projects: Vec::new(),
         };
         let serialized = toml::to_string(&config)?;
 
@@ -143,6 +162,7 @@ mod tests {
         let config = Config {
             code_editor: "nvim".to_owned(),
             projects_dir: "src".to_owned(),
+            projects: Vec::new(),
         };
 
         let created = Config::new_config_at(Some(config.clone()), &config_path)?;
@@ -196,6 +216,7 @@ mod tests {
             Config {
                 code_editor: "helix".to_owned(),
                 projects_dir: "repositories".to_owned(),
+                projects: Vec::new(),
             }
         );
         Ok(())

@@ -1,4 +1,6 @@
-# Dosa
+<h1 align="center">Dosa</h1>
+
+<p align="center"><strong>A small-town project manager for your command line.</strong></p>
 
 <p align="center">
   <a href="https://github.com/Mohammed-Saajid/Dosa/actions/workflows/ci.yml">
@@ -10,7 +12,13 @@
   <img src="assets/small_town.jpg" alt="A small town street" />
 </p>
 
-Dosa is a Rust command-line project manager for discovering, creating, and opening projects, with global and per-project todo lists.
+Dosa helps you discover, create, and open projects, while keeping global and per-project todos close at hand.
+
+## Demo
+
+<p align="center">
+  <img src="assets/dosa_demo.gif" alt="Dosa command-line demo" width="800" />
+</p>
 
 ## Features
 

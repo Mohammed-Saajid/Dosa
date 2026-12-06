@@ -16,7 +16,7 @@ pub struct Project {
 pub fn discover_projects(projects_dir: &Path) -> Result<Vec<Project>> {
     let mut projects = Vec::new();
 
-    for entry in fs::read_dir(&projects_dir)
+    for entry in fs::read_dir(projects_dir)
         .with_context(|| format!("Failed to read {}", projects_dir.display()))?
     {
         let entry = entry?;
@@ -158,7 +158,7 @@ pub fn project_picker(projects_dir: &Path, config: &Config) -> Result<()> {
     } else {
         panic!(
             "{}",
-            format!("Code Editor {} still not supported.", &config.code_editor)
+            format!("Code Editor {} still not supported.", config.code_editor)
         );
     }?;
     Ok(())

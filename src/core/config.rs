@@ -23,6 +23,7 @@ impl Config {
         }
     }
 
+    #[cfg(test)]
     fn load_config_from(config_path: &Path) -> Result<Config> {
         match Config::read_config_file_from(config_path) {
             Ok(value) => Ok(toml::from_str(&value)?),

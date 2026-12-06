@@ -140,10 +140,10 @@ pub fn handle_todo(
     projects_dir: &Path,
 ) -> Result<()> {
     let project_path = project.as_ref().map(|name| projects_dir.join(name));
-    if let Some(path) = &project_path {
-        if !path.is_dir() {
-            anyhow::bail!("Project directory does not exist: {}", path.display());
-        }
+    if let Some(path) = &project_path
+        && !path.is_dir()
+    {
+        anyhow::bail!("Project directory does not exist: {}", path.display());
     }
     let todo_path = project.map(|name| get_todo_dir().unwrap().join(name));
 

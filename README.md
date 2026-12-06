@@ -1,5 +1,7 @@
 # Dosa
 
+[![CI](https://github.com/Mohammed-Saajid/Dosa/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohammed-Saajid/Dosa/actions/workflows/ci.yml)
+
 A fast, lightweight CLI project manager written in Rust that helps developers quickly navigate and open their project directories.
 
 ## Overview
@@ -26,7 +28,7 @@ Perfect for developers who manage multiple projects and want a frictionless work
 
 ### Prerequisites
 
-- Rust 1.70 or later
+- Rust 1.85 or later
 
 ### From Cargo
 
@@ -125,7 +127,7 @@ projects_dir = "Projects"  # relative to home directory
 
 ## Requirements
 
-- Rust 1.70+
+- Rust 1.85+
 - VS Code or NeoVim (for project launching)
 
 ## License
@@ -135,3 +137,7 @@ This project is licensed under the Apache License 2.0 – see the LICENSE file f
 ## Contributing
 
 Contributions are welcome! Feel free to open issues and pull requests.
+
+## CI and Releases
+
+Pull requests and branch pushes run formatting, Clippy, tests, and a release build on Linux, macOS, and Windows. Pushing a `vX.Y.Z` tag matching the version in `Cargo.toml` verifies and publishes the crate to crates.io, then creates a GitHub release with platform-specific binary archives. Configure the repository secret `CARGOTOKEN` to enable crates.io publishing.

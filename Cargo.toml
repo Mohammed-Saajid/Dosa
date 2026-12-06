@@ -2,8 +2,10 @@
 name = "dosa"
 version = "0.1.2"
 edition = "2024"
+rust-version = "1.85"
 license = "Apache-2.0"
 description = "A Project Manager CLI Utility"
+repository = "https://github.com/Mohammed-Saajid/Dosa"
 
 [dependencies]
 dialoguer = {version = "0.11", features = ["fuzzy-select"] }

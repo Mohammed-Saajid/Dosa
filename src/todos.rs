@@ -7,8 +7,8 @@ use std::{
 
 use crate::{cli::main_struct::TodoCommands, todos};
 
-const GLOBAL_FILE: &str = ".dosa.toml";
-const PROJECT_FILE: &str = ".dosa.toml";
+const GLOBAL_FILE: &str = "todo.toml";
+const PROJECT_FILE: &str = "todo.toml";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Todo {
@@ -23,8 +23,18 @@ struct TodoStore {
     todos: Vec<Todo>,
 }
 
+// Helper to extract the global path
+fn get_todo_dir() -> Result<PathBuf> {
+    dirs::home_dir()
+        .map(|path| path.join("todo"))
+        .context("Unable to Find Todo Directory")
+}
+fn get_global_todo_path() -> Result<PathBuf> {
+    Ok(get_todo_dir()?.join(GLOBAL_FILE))
+}
+
 pub fn add_global(title: &str) -> Result<()> {
-    add(&global_path()?, title)
+    add(&get_global_todo_path()?, title)
 }
 
 pub fn add_project(project_path: &Path, title: &str) -> Result<()> {
@@ -32,7 +42,7 @@ pub fn add_project(project_path: &Path, title: &str) -> Result<()> {
 }
 
 pub fn list_global() -> Result<()> {
-    list(&global_path()?)
+    list(&get_global_todo_path()?)
 }
 
 pub fn list_project(project_path: &Path) -> Result<()> {
@@ -40,7 +50,7 @@ pub fn list_project(project_path: &Path) -> Result<()> {
 }
 
 pub fn complete_global(id: u64) -> Result<()> {
-    complete(&global_path()?, id)
+    complete(&get_global_todo_path()?, id)
 }
 
 pub fn complete_project(project_path: &Path, id: u64) -> Result<()> {
@@ -48,17 +58,11 @@ pub fn complete_project(project_path: &Path, id: u64) -> Result<()> {
 }
 
 pub fn remove_global(id: u64) -> Result<()> {
-    remove(&global_path()?, id)
+    remove(&get_global_todo_path()?, id)
 }
 
 pub fn remove_project(project_path: &Path, id: u64) -> Result<()> {
     remove(&project_path.join(PROJECT_FILE), id)
-}
-
-fn global_path() -> Result<PathBuf> {
-    dirs::home_dir()
-        .map(|path| path.join(GLOBAL_FILE))
-        .context("Unable to find home directory")
 }
 
 fn add(path: &Path, title: &str) -> Result<()> {
@@ -135,13 +139,15 @@ pub fn handle_todo(
     project: Option<String>,
     projects_dir: &Path,
 ) -> Result<()> {
-    let project_path = project.map(|name| projects_dir.join(name));
+    let project_path = project.as_ref().map(|name| projects_dir.join(name));
     if let Some(path) = &project_path {
         if !path.is_dir() {
             anyhow::bail!("Project directory does not exist: {}", path.display());
         }
     }
-    match (command, project_path) {
+    let todo_path = project.map(|name| get_todo_dir().unwrap().join(name));
+
+    match (command, todo_path) {
         (TodoCommands::Add { title }, None) => todos::add_global(&title),
         (TodoCommands::List, None) => todos::list_global(),
         (TodoCommands::Complete { id }, None) => todos::complete_global(id),
@@ -150,5 +156,187 @@ pub fn handle_todo(
         (TodoCommands::List, Some(path)) => todos::list_project(&path),
         (TodoCommands::Complete { id }, Some(path)) => todos::complete_project(&path, id),
         (TodoCommands::Remove { id }, Some(path)) => todos::remove_project(&path, id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path =
+                std::env::temp_dir().join(format!("dosa_todos_test_{}_{}", std::process::id(), id));
+            fs::create_dir_all(&path).expect("temporary test directory should be created");
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).expect("temporary test directory should be removed");
+        }
+    }
+
+    #[test]
+    fn missing_file_loads_as_empty_store_and_lists_successfully() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.path().join(PROJECT_FILE);
+
+        assert!(load(&path)?.todos.is_empty());
+        list(&path)?;
+        assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn add_trims_titles_and_allocates_ids_after_the_current_maximum() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.path().join(PROJECT_FILE);
+
+        add(&path, "  first task  ")?;
+        add(&path, "second task")?;
+        remove(&path, 1)?;
+        add(&path, "third task")?;
+
+        let store = load(&path)?;
+        assert_eq!(
+            store
+                .todos
+                .iter()
+                .map(|todo| (todo.id, todo.title.as_str(), todo.completed))
+                .collect::<Vec<_>>(),
+            vec![(2, "second task", false), (3, "third task", false)]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn add_rejects_empty_or_whitespace_titles_without_writing_a_file() {
+        let dir = TestDir::new();
+        let path = dir.path().join(PROJECT_FILE);
+
+        for title in ["", "  \t\n "] {
+            let error = add(&path, title).expect_err("empty titles should be rejected");
+            assert!(error.to_string().contains("Todo title cannot be empty"));
+        }
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn complete_persists_only_the_requested_todo() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.path().join(PROJECT_FILE);
+        add(&path, "first task")?;
+        add(&path, "second task")?;
+
+        complete(&path, 2)?;
+        complete(&path, 2)?;
+
+        let store = load(&path)?;
+        assert!(!store.todos[0].completed);
+        assert!(store.todos[1].completed);
+        Ok(())
+    }
+
+    #[test]
+    fn complete_rejects_unknown_ids_without_changing_the_store() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.path().join(PROJECT_FILE);
+        add(&path, "existing task")?;
+        let before = fs::read_to_string(&path)?;
+
+        let error = complete(&path, 42).expect_err("unknown IDs should be rejected");
+
+        assert!(error.to_string().contains("Todo #42 does not exist"));
+        assert_eq!(fs::read_to_string(&path)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn remove_deletes_only_the_requested_todo() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.path().join(PROJECT_FILE);
+        add(&path, "first task")?;
+        add(&path, "second task")?;
+
+        remove(&path, 1)?;
+
+        let store = load(&path)?;
+        assert_eq!(store.todos.len(), 1);
+        assert_eq!(store.todos[0].id, 2);
+        assert_eq!(store.todos[0].title, "second task");
+        Ok(())
+    }
+
+    #[test]
+    fn remove_rejects_unknown_ids_without_changing_the_store() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.path().join(PROJECT_FILE);
+        add(&path, "existing task")?;
+        let before = fs::read_to_string(&path)?;
+
+        let error = remove(&path, 42).expect_err("unknown IDs should be rejected");
+
+        assert!(error.to_string().contains("Todo #42 does not exist"));
+        assert_eq!(fs::read_to_string(&path)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn load_reports_malformed_toml_with_the_file_path() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.path().join(PROJECT_FILE);
+        fs::write(&path, "todos = [\n")?;
+
+        let error = load(&path).expect_err("malformed TOML should be rejected");
+
+        assert!(error.to_string().contains("Invalid todo file"));
+        assert!(format!("{error:#}").contains(&path.display().to_string()));
+        Ok(())
+    }
+
+    #[test]
+    fn load_reports_read_errors_with_the_file_path() -> Result<()> {
+        let dir = TestDir::new();
+
+        let error = load(dir.path()).expect_err("a directory cannot be read as a todo file");
+
+        assert!(error.to_string().contains("Failed to read"));
+        assert!(format!("{error:#}").contains(&dir.path().display().to_string()));
+        Ok(())
+    }
+
+    #[test]
+    fn project_operations_use_the_project_todo_file() -> Result<()> {
+        let dir = TestDir::new();
+        let project_a = dir.path().join("project-a");
+        let project_b = dir.path().join("project-b");
+        fs::create_dir_all(&project_a)?;
+        fs::create_dir_all(&project_b)?;
+
+        add_project(&project_a, "project task")?;
+        list_project(&project_a)?;
+        complete_project(&project_a, 1)?;
+        remove_project(&project_a, 1)?;
+
+        let project_a_todo = project_a.join(PROJECT_FILE);
+        assert!(project_a_todo.is_file());
+        assert!(load(&project_a_todo)?.todos.is_empty());
+        assert!(load(&project_b.join(PROJECT_FILE))?.todos.is_empty());
+        Ok(())
     }
 }
